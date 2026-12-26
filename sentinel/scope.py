@@ -378,9 +378,12 @@ _MAX_YAML_FLOW_DEPTH = 32
 def _split_yaml_flow_items(inner: str, lineno: int) -> List[str]:
     """Split the inside of a YAML flow list on its top-level commas.
 
-    Items may be plain scalars, quoted scalars, or nested flow lists. Quoted
-    items can contain commas; a single trailing comma is allowed while empty
-    items such as ``[a, , b]`` are rejected.
+    Items may be plain scalars, quoted scalars, or nested flow lists. A quote
+    only opens a quoted scalar at the start of an item, so an apostrophe
+    inside a plain item (``[O'Brien, x]``) is an ordinary character and
+    doubled ``''`` stays an escaped quote. Quoted items can contain commas; a
+    single trailing comma is allowed while empty items such as ``[a, , b]``
+    are rejected.
     """
 
     items: List[str] = []
@@ -388,7 +391,11 @@ def _split_yaml_flow_items(inner: str, lineno: int) -> List[str]:
     quote: Optional[str] = None
     escaped = False
     depth = 0
-    for ch in inner:
+    last_sig: Optional[str] = None
+    index = 0
+    length = len(inner)
+    while index < length:
+        ch = inner[index]
         if quote is not None:
             current.append(ch)
             if quote == '"':
@@ -398,30 +405,45 @@ def _split_yaml_flow_items(inner: str, lineno: int) -> List[str]:
                     escaped = True
                 elif ch == '"':
                     quote = None
+                    last_sig = ch
             elif ch == "'":
+                if index + 1 < length and inner[index + 1] == "'":
+                    current.append("'")
+                    index += 2
+                    continue
                 quote = None
+                last_sig = ch
+            index += 1
             continue
-        if ch in ("'", '"'):
+        if ch in ("'", '"') and (last_sig is None or last_sig in "[,"):
             quote = ch
             current.append(ch)
-        elif ch == "{":
+            index += 1
+            continue
+        if ch == "{":
             raise ScopeError(f"flow mappings are not supported in inline lists on line {lineno}")
-        elif ch == "[":
+        if ch == "[":
             depth += 1
             current.append(ch)
+            last_sig = ch
         elif ch == "]":
             depth -= 1
             if depth < 0:
                 raise ScopeError(f"unbalanced ']' in inline list on line {lineno}")
             current.append(ch)
+            last_sig = ch
         elif ch == "," and depth == 0:
             item = "".join(current).strip()
             if not item:
                 raise ScopeError(f"empty item in inline list on line {lineno}")
             items.append(item)
             current = []
+            last_sig = ch
         else:
             current.append(ch)
+            if not ch.isspace():
+                last_sig = ch
+        index += 1
     if quote is not None:
         raise ScopeError(f"unterminated quoted value in inline list on line {lineno}")
     if depth != 0:
