@@ -372,10 +372,72 @@ def _unescape_double_quoted(body: str, lineno: int) -> str:
     return "".join(out)
 
 
-def _yaml_scalar(text: str, lineno: int) -> Any:
+_MAX_YAML_FLOW_DEPTH = 32
+
+
+def _split_yaml_flow_items(inner: str, lineno: int) -> List[str]:
+    """Split the inside of a YAML flow list on its top-level commas.
+
+    Items may be plain scalars, quoted scalars, or nested flow lists. Quoted
+    items can contain commas; a single trailing comma is allowed while empty
+    items such as ``[a, , b]`` are rejected.
+    """
+
+    items: List[str] = []
+    current: List[str] = []
+    quote: Optional[str] = None
+    escaped = False
+    depth = 0
+    for ch in inner:
+        if quote is not None:
+            current.append(ch)
+            if quote == '"':
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    quote = None
+            elif ch == "'":
+                quote = None
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            current.append(ch)
+        elif ch == "{":
+            raise ScopeError(f"flow mappings are not supported in inline lists on line {lineno}")
+        elif ch == "[":
+            depth += 1
+            current.append(ch)
+        elif ch == "]":
+            depth -= 1
+            if depth < 0:
+                raise ScopeError(f"unbalanced ']' in inline list on line {lineno}")
+            current.append(ch)
+        elif ch == "," and depth == 0:
+            item = "".join(current).strip()
+            if not item:
+                raise ScopeError(f"empty item in inline list on line {lineno}")
+            items.append(item)
+            current = []
+        else:
+            current.append(ch)
+    if quote is not None:
+        raise ScopeError(f"unterminated quoted value in inline list on line {lineno}")
+    if depth != 0:
+        raise ScopeError(f"unbalanced brackets in inline list on line {lineno}")
+    tail = "".join(current).strip()
+    if tail:
+        items.append(tail)
+    return items
+
+
+def _yaml_scalar(text: str, lineno: int, _depth: int = 0) -> Any:
     value = text.strip()
     if not value:
         return ""
+    if _depth > _MAX_YAML_FLOW_DEPTH:
+        raise ScopeError(f"inline lists are nested too deeply on line {lineno}")
     if value[0] in ("'", '"'):
         if len(value) < 2 or value[-1] != value[0]:
             raise ScopeError(f"unterminated quoted value on line {lineno}")
@@ -383,13 +445,26 @@ def _yaml_scalar(text: str, lineno: int) -> Any:
             return value[1:-1].replace("''", "'")
         return _unescape_double_quoted(value[1:-1], lineno)
     if value.startswith("["):
+        # JSON-style lists parse exactly as before (this also keeps JSON-only
+        # numbers such as 1e3 working); anything else is read as a YAML flow
+        # list, whose items may be plain (`[example.com]`) or single-quoted.
         try:
             parsed = _safe_json_loads(value)
-        except ScopeError as exc:
-            raise ScopeError(f"invalid inline list on line {lineno}: {exc}") from exc
-        if not isinstance(parsed, list):
-            raise ScopeError(f"expected a list on line {lineno}")
-        return parsed
+        except ScopeError:
+            parsed = None
+        if isinstance(parsed, list):
+            return parsed
+        if not value.endswith("]"):
+            if "]" in value:
+                raise ScopeError(f"unexpected text after inline list on line {lineno}")
+            raise ScopeError(f"unterminated inline list on line {lineno}")
+        inner = value[1:-1].strip()
+        if not inner:
+            return []
+        return [
+            _yaml_scalar(item, lineno, _depth + 1)
+            for item in _split_yaml_flow_items(inner, lineno)
+        ]
     lowered = value.lower()
     if lowered in ("true", "false"):
         return lowered == "true"
@@ -405,7 +480,8 @@ def _yaml_scalar(text: str, lineno: int) -> Any:
 def parse_yaml_lite(text: str) -> Dict[str, Any]:
     """Parse the small YAML subset accepted as a convenience scope format.
 
-    Supports top-level ``key: value`` pairs and block lists of scalars. It is
+    Supports top-level ``key: value`` pairs, block lists of scalars, and
+    inline flow lists of scalars (``[example.com, 'other.example']``). It is
     intentionally not a general YAML implementation; JSON is the canonical
     scope format.
     """
