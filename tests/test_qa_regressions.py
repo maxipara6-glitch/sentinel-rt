@@ -414,6 +414,58 @@ class WordlistAndCredsEndpointTests(unittest.TestCase):
             self.assertEqual(runner.creds_endpoint, "/api/login")
 
 
+class ManifestPathSafetyTests(unittest.TestCase):
+    def test_verify_run_flags_escaping_artifact_paths(self):
+        from sentinel.evidence import build_manifest, verify_run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            run_dir = tmp_path / "run"
+            run_dir.mkdir()
+            (run_dir / "report.json").write_text('{"ok": true}\n', encoding="utf-8")
+            outside = tmp_path / "outside.txt"
+            outside.write_text("not an artifact\n", encoding="utf-8")
+            outside_sha = sha256_file(outside)
+            outside_size = outside.stat().st_size
+
+            manifest = build_manifest(run_dir, "run-paths")
+            self.assertEqual([item["path"] for item in manifest["artifacts"]], ["report.json"])
+            manifest_path = run_dir / "manifest.json"
+
+            escaping = [
+                outside.resolve().as_posix(),  # C:/.../outside.txt on Windows, /... on POSIX
+                "C:/Windows/win.ini",
+                "C:report.json",
+                "\\\\server\\share\\report.json",
+                "/etc/passwd",
+                "..\\outside.txt",
+                "evidence/../../outside.txt",
+            ]
+            manifest["artifacts"].extend(
+                {"path": path, "sha256": outside_sha, "bytes": outside_size} for path in escaping
+            )
+            manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+            result = verify_run(run_dir)
+            self.assertFalse(result["ok"])
+            flagged = [issue for issue in result["issues"] if issue.startswith("unsafe artifact path in manifest:")]
+            self.assertEqual(len(flagged), len(escaping), result["issues"])
+            self.assertEqual(result["checked"], 1)
+            # The one real artifact is still verified, and nothing outside run_dir is listed.
+            self.assertFalse(any(issue.startswith(("missing artifact", "hash mismatch")) for issue in result["issues"]))
+
+    def test_verify_run_accepts_nested_relative_artifacts(self):
+        from sentinel.evidence import build_manifest, verify_run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            (run_dir / "evidence").mkdir(parents=True)
+            (run_dir / "evidence" / "F-001.json").write_text("{}\n", encoding="utf-8")
+            (run_dir / "dotted.name.txt").write_text("x\n", encoding="utf-8")
+            build_manifest(run_dir, "run-relative")
+            self.assertTrue(verify_run(run_dir)["ok"])
+
+
 class LabHardeningTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
