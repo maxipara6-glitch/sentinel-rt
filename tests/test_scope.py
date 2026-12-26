@@ -340,6 +340,26 @@ class ScopeConfigTests(unittest.TestCase):
                 with self.assertRaises(ScopeError):
                     parse_yaml_lite(bad)
 
+    def test_parse_yaml_lite_inline_flow_apostrophes(self):
+        # An apostrophe inside a plain flow item is an ordinary character;
+        # quotes only open a quoted scalar at an item position. Doubled ''
+        # still escapes one quote inside a single-quoted scalar.
+        data = parse_yaml_lite(
+            "describe: [O'Brien, don't, it's fine]\n"
+            "exclude: ['it''s', \"a, b\", c]\n"
+            "nested: [a, [b, \"c,d\"], 'e, f',]\n"
+        )
+        self.assertEqual(
+            data,
+            {
+                "describe": ["O'Brien", "don't", "it's fine"],
+                "exclude": ["it's", "a, b", "c"],
+                "nested": ["a", ["b", "c,d"], "e, f"],
+            },
+        )
+        with self.assertRaises(ScopeError):
+            parse_yaml_lite("targets: [O'Brien\n")
+
     def test_parse_scope_text_rejects_non_object(self):
         with self.assertRaises(ScopeError):
             parse_scope_text("[1, 2, 3]")
