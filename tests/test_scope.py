@@ -292,6 +292,54 @@ class ScopeConfigTests(unittest.TestCase):
             self.assertTrue(scope.is_allowed("127.0.0.1", 8088)[0])
             self.assertFalse(scope.is_allowed("127.0.0.2", 8088)[0])
 
+    def test_parse_yaml_lite_inline_flow_lists(self):
+        data = parse_yaml_lite(
+            "targets: [example.com, example.org]\n"
+            "exclude: ['admin.example.com', \"api.example.org\", 10.0.0.0/8,]\n"
+            "ports: [80, 443]\n"
+            "authorized_by: \"Jane, CISO\"\n"
+            "nested: [[1, 2], [3]]\n"
+        )
+        self.assertEqual(
+            data,
+            {
+                "targets": ["example.com", "example.org"],
+                "exclude": ["admin.example.com", "api.example.org", "10.0.0.0/8"],
+                "ports": [80, 443],
+                "authorized_by": "Jane, CISO",
+                "nested": [[1, 2], [3]],
+            },
+        )
+        self.assertEqual(
+            parse_yaml_lite("ports: [1e3, 0.5]\n"), {"ports": [1000.0, 0.5]}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            yaml_path = Path(tmp) / "scope.yaml"
+            yaml_path.write_text(
+                "targets: [127.0.0.1, 'http://127.0.0.1:8088']\n"
+                "exclude: [127.0.0.1:9000]\n"
+                "ports: [8088]\n"
+                "authorized_by: Tester\n",
+                encoding="utf-8",
+            )
+            scope = Scope.from_file(yaml_path)
+            self.assertEqual(scope.targets_raw, ["127.0.0.1", "http://127.0.0.1:8088"])
+            self.assertEqual(scope.exclude_raw, ["127.0.0.1:9000"])
+            self.assertTrue(scope.is_allowed("127.0.0.1", 8088)[0])
+            self.assertFalse(scope.is_allowed("127.0.0.1", 9000)[0])
+        for bad in (
+            "targets: [a, , b]\n",
+            "targets: [a\n",
+            "targets: [a]]\n",
+            "targets: [a] extra\n",
+            "targets: [\"a]\n",
+            "targets: [{a: b}]\n",
+            "targets: [[a]\n",
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ScopeError):
+                    parse_yaml_lite(bad)
+
     def test_parse_scope_text_rejects_non_object(self):
         with self.assertRaises(ScopeError):
             parse_scope_text("[1, 2, 3]")
