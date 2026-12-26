@@ -3,13 +3,37 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, List, Optional
 
 from .util import sha256_file, utc_now, write_json
 
 MANIFEST_NAME = "manifest.json"
 MANIFEST_SCHEMA = "sentinel-rt/manifest/v1"
+
+
+def _unsafe_artifact_path(relative: str) -> bool:
+    """True when a manifest path could point outside the run directory.
+
+    Path() alone is not enough: on Windows a drive-letter path such as
+    ``C:/Windows/win.ini`` or a UNC share is absolute even though it does not
+    start with ``/`` and has no ``..`` part, so ``run_dir / relative`` would
+    resolve to a file elsewhere on the machine and get hashed. Check both the
+    POSIX and the Windows rules regardless of the host platform so a manifest
+    written on one system is judged the same way everywhere.
+    """
+
+    if not relative or "\x00" in relative:
+        return True
+    if relative.startswith(("/", "\\")):
+        return True
+    posix = PurePosixPath(relative)
+    windows = PureWindowsPath(relative)
+    if posix.is_absolute() or windows.is_absolute() or windows.drive or windows.root:
+        return True
+    if ".." in posix.parts or ".." in windows.parts:
+        return True
+    return ".." in relative.replace("\\", "/").split("/")
 
 
 def evidence_filename(finding_id: str) -> str:
@@ -85,7 +109,7 @@ def verify_run(run_dir: Path) -> Dict[str, Any]:
             issues.append(f"malformed artifact entry: {artifact!r}")
             continue
         relative = str(artifact["path"])
-        if relative.startswith("/") or ".." in Path(relative).parts:
+        if _unsafe_artifact_path(relative):
             issues.append(f"unsafe artifact path in manifest: {relative!r}")
             continue
         if relative == MANIFEST_NAME:
