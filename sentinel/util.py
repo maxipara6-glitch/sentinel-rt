@@ -91,7 +91,11 @@ def preview_text(data: bytes, limit: int = 400) -> str:
     text = safe_text(data)
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
+    if limit <= 0:
+        return ""
     if len(text) > limit:
+        if limit <= 3:
+            return text[:limit]
         return text[: limit - 3] + "..."
     return text
 
@@ -130,6 +134,10 @@ def strip_secret_keys(value: Any) -> Any:
 def truncate(text: Optional[str], limit: int) -> Optional[str]:
     if text is None:
         return None
+    if limit <= 0:
+        return ""
     if len(text) <= limit:
         return text
-    return text[: max(0, limit - 3)] + "..."
+    if limit <= 3:
+        return text[:limit]
+    return text[: limit - 3] + "..."
