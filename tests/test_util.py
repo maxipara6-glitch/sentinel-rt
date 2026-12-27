@@ -38,6 +38,12 @@ class PreviewTextLimitTests(unittest.TestCase):
         self.assertEqual(preview_text(data, 0), "")
         self.assertEqual(preview_text(data, -5), "")
 
+    def test_preview_text_sanitizes_controls_and_invalid_utf8(self) -> None:
+        raw = b"  alpha\x00beta\tgamma\r\n\x7f\xff  "
+        self.assertEqual(preview_text(raw), "alpha beta gamma \ufffd")
+        # The cleaned text, not the raw bytes, is what the limit truncates.
+        self.assertEqual(preview_text(raw, 8), "alpha...")
+
     def test_truncate_never_exceeds_limit(self) -> None:
         self.assertIsNone(truncate(None, 5))
         self.assertEqual(truncate("abcdefghij", 10), "abcdefghij")
