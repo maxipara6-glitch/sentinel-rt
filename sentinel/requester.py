@@ -30,6 +30,7 @@ from .scope import Authorization, OutOfScopeError, Scope, _resolve_host
 from .util import (
     bracket_host,
     build_origin,
+    format_host_port,
     normalize_host,
     preview_text,
     sha256_bytes,
@@ -428,7 +429,7 @@ class Requester:
             )
             raise
         if str(ip) not in auth.ips:
-            reason = f"address {ip} is not an authorised resolved address for {host}:{port}"
+            reason = f"address {ip} is not an authorised resolved address for {format_host_port(auth.host, port)}"
             self._log(
                 kind="reverse_dns",
                 host=auth.host,

@@ -51,7 +51,13 @@ class OutOfScopeError(ScopeError):
         self.host = host
         self.port = port
         self.reason = reason
-        target = host if port is None else f"{host}:{port}"
+        host_text = str(host)
+        if port is None:
+            target = host_text
+        elif ":" in host_text and not host_text.startswith("["):
+            target = f"[{host_text}]:{port}"
+        else:
+            target = f"{host_text}:{port}"
         super().__init__(f"DENIED {target}: {reason}")
 
 

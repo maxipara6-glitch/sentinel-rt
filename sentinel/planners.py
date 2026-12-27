@@ -16,7 +16,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from .util import truncate
+from .util import format_host_port, truncate
 
 
 class PlannerError(Exception):
@@ -87,7 +87,7 @@ def action_options(state: Dict[str, Any], scope: Any) -> Dict[str, Any]:
         add(raw)
     for host in (state.get("recon") or {}).get("hosts") or []:
         for open_port in host.get("open_ports") or []:
-            add(f"{host['host']}:{open_port['port']}")
+            add(format_host_port(host["host"], open_port["port"]))
     for endpoint in (state.get("fingerprint") or {}).get("endpoints") or []:
         add(endpoint["probe_url"])
         add(endpoint["origin"])
