@@ -3,7 +3,9 @@ import unittest
 from types import SimpleNamespace
 
 from sentinel.checks import PLUGINS, CheckContext, get_plugin
+from sentinel.checks import cors as cors_plugin
 from sentinel.checks import headers as headers_plugin
+from sentinel.checks import listing as listing_plugin
 from sentinel.checks import paths as paths_plugin
 from sentinel.checks import ports as ports_plugin
 from sentinel.checks import tls as tls_plugin
@@ -290,6 +292,93 @@ class LabCheckTests(unittest.TestCase):
             self.assertTrue(finding["rationale"])
             self.assertTrue(finding["remediation"])
             self.assertTrue(finding["target"])
+
+
+class DirectoryListingIndicatorTests(unittest.TestCase):
+    @staticmethod
+    def _response(body, status=200, error=None):
+        return Response(
+            method="GET",
+            url="http://x/uploads/",
+            request_line="GET /uploads/ HTTP/1.1",
+            path="/uploads/",
+            host="x",
+            port=80,
+            resolved_ip="127.0.0.1",
+            status=status,
+            body=body,
+            body_sha256=hashlib.sha256(body).hexdigest(),
+            error=error,
+        )
+
+    def test_title_with_attributes_and_irregular_whitespace_is_normalised(self):
+        body = b'<html><head><title lang="en">\n  Index of /Uploads/\n\t</title></head></html>'
+        self.assertEqual(listing_plugin.listing_indicator(self._response(body)), "index of /uploads/")
+
+    def test_parent_directory_link_without_title(self):
+        body = b'<h1>Files</h1><a href="../">Parent Directory</a>'
+        self.assertEqual(listing_plugin.listing_indicator(self._response(body)), "parent directory")
+
+    def test_title_match_takes_precedence_over_parent_directory_marker(self):
+        body = b"<html><title>Index of /a</title><body><a href='/'>Parent Directory</a></body></html>"
+        self.assertEqual(listing_plugin.listing_indicator(self._response(body)), "index of /a")
+
+    def test_non_success_status_is_ignored_even_when_title_looks_like_index(self):
+        body = b"<html><title>Index of /missing/</title></html>"
+        self.assertIsNone(listing_plugin.listing_indicator(self._response(body, status=404)))
+
+    def test_request_error_is_ignored_even_with_200_status(self):
+        body = b"<html><title>Index of /cached/</title></html>"
+        self.assertIsNone(listing_plugin.listing_indicator(self._response(body, error="timeout")))
+
+    def test_phrase_in_body_without_title_or_marker_does_not_trigger(self):
+        body = b"<html><title>Docs</title><body><p>This explains how an index of files is built.</p></body></html>"
+        self.assertIsNone(listing_plugin.listing_indicator(self._response(body)))
+
+
+class CorsWildcardCredentialsTests(unittest.TestCase):
+    @staticmethod
+    def _run(headers, status=200, error=None):
+        response = Response(
+            method="GET",
+            url="http://x/",
+            request_line="GET / HTTP/1.1",
+            path="/",
+            host="x",
+            port=80,
+            resolved_ip="127.0.0.1",
+            status=status,
+            headers=headers,
+            error=error,
+        )
+
+        class StubRequester:
+            def request(self, method, url, **kwargs):
+                return response
+
+        ctx = CheckContext(scope=None, requester=StubRequester(), state={}, web_endpoints=[{"probe_url": "http://x/"}])
+        return cors_plugin.run(ctx)
+
+    def test_mixed_case_header_names_and_padded_values_are_matched(self):
+        findings = self._run([("access-control-allow-origin", " * "), ("access-control-allow-credentials", " TRUE ")])
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["proof"]["confirm"]["kind"], "cors_wildcard_credentials")
+
+    def test_explicit_origin_with_credentials_is_not_flagged(self):
+        findings = self._run(
+            [("Access-Control-Allow-Origin", "https://app.example"), ("Access-Control-Allow-Credentials", "true")]
+        )
+        self.assertEqual(findings, [])
+
+    def test_wildcard_origin_without_credentials_is_not_flagged(self):
+        findings = self._run([("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Credentials", "false")])
+        self.assertEqual(findings, [])
+
+    def test_transport_error_is_skipped(self):
+        findings = self._run(
+            [("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Credentials", "true")], error="timeout"
+        )
+        self.assertEqual(findings, [])
 
 
 if __name__ == "__main__":
