@@ -3,6 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from sentinel.checks import PLUGINS, CheckContext, get_plugin
+from sentinel.checks import banner as banner_plugin
 from sentinel.checks import cors as cors_plugin
 from sentinel.checks import headers as headers_plugin
 from sentinel.checks import listing as listing_plugin
@@ -138,6 +139,27 @@ class LabCheckTests(unittest.TestCase):
         self.assertEqual(finding["details"]["version_token"], "0.9.4")
         self.assertEqual(finding["proof"]["confirm"]["kind"], "header_contains")
         self.assertEqual(finding["proof"]["confirm"]["token"], "0.9.4")
+
+    def test_banner_reports_x_powered_by_once_with_first_version(self):
+        leaking = {
+            "probe_url": "http://example.test/",
+            "headers": [
+                ("Server", "nginx/1.25.3 (Ubuntu) PHP/8.2.1"),
+                ("X-Powered-By", "PHP/8.2.1"),
+            ],
+        }
+        non_leaking = {
+            "probe_url": "http://example.test/health",
+            "headers": [("Server", "nginx/2"), ("X-Powered-By", "ASP.NET")],
+        }
+        ctx = CheckContext(scope=None, requester=None, state={}, web_endpoints=[leaking, non_leaking])
+        findings = banner_plugin.run(ctx)
+        self.assertEqual(len(findings), 2)
+        by_header = {finding["details"]["header"]: finding for finding in findings}
+        self.assertEqual(set(by_header), {"Server", "X-Powered-By"})
+        self.assertEqual(by_header["Server"]["details"]["version_token"], "1.25.3")
+        self.assertEqual(by_header["X-Powered-By"]["details"]["version_token"], "8.2.1")
+        self.assertEqual(by_header["X-Powered-By"]["proof"]["confirm"]["token"], "8.2.1")
 
     def test_cors_wildcard_credentials_against_lab(self):
         state, _ctx = self.http_state()
