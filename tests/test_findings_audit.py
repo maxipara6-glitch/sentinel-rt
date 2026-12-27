@@ -22,6 +22,15 @@ class AuditLogTests(unittest.TestCase):
         self.assertEqual(second["timestamp"], "2026-01-02T03:04:05.000Z")
         self.assertNotIn("reason", first)
 
+    def test_caller_supplied_seq_cannot_override_sequence_number(self) -> None:
+        log = AuditLog()
+        first = log.append(action="request", seq=99)
+        second = log.append(action="request", seq=1)
+        self.assertEqual(first["seq"], 1)
+        self.assertEqual(second["seq"], 2)
+        self.assertEqual([item["seq"] for item in log.entries], [1, 2])
+        self.assertEqual(list(first.keys())[:2], ["seq", "timestamp"])
+
     def test_snapshot_returns_copies_not_live_entries(self) -> None:
         log = AuditLog()
         log.append(action="request")

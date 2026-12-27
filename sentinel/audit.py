@@ -24,8 +24,10 @@ class AuditLog:
 
     def append(self, **fields: Any) -> Dict[str, Any]:
         with self._lock:
-            entry: Dict[str, Any] = {"seq": len(self.entries) + 1}
-            entry.update(fields)
+            entry: Dict[str, Any] = dict(fields)
+            # The sequence number is owned by the log; a caller-supplied "seq"
+            # must not be able to forge or rewind it.
+            entry["seq"] = len(self.entries) + 1
             entry.setdefault("timestamp", utc_now())
             # Keep the documented field order: seq, timestamp, then details.
             ordered = {"seq": entry.pop("seq"), "timestamp": entry.pop("timestamp")}
