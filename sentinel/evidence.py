@@ -115,6 +115,11 @@ def verify_run(run_dir: Path) -> Dict[str, Any]:
         if relative == MANIFEST_NAME:
             issues.append("manifest must not list itself")
             continue
+        if relative in listed:
+            # A second entry for the same path could carry a different digest
+            # or silently inflate the checked-artifact count.
+            issues.append(f"duplicate artifact entry in manifest: {relative}")
+            continue
         listed[relative] = artifact
         path = run_dir / relative
         if not path.is_file():
