@@ -5,7 +5,21 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from ..findings import make_finding
-from .base import CheckContext, Plugin, header_value
+from .base import CheckContext, Plugin, header_value, header_values
+
+def _csp_has_frame_ancestors(csp: str) -> bool:
+    """True only for a real, enforcing ``frame-ancestors`` CSP directive.
+
+    A directive is a semicolon-separated segment whose name is the text before
+    the first whitespace. Matching the bare substring wrongly treated values
+    such as ``report-uri /csp/frame-ancestors`` or a bare, valueless
+    ``frame-ancestors`` token (ignored by browsers) as framing protection.
+    """
+    for segment in csp.split(";"):
+        parts = segment.strip().split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "frame-ancestors" and parts[1].strip():
+            return True
+    return False
 
 PLUGIN_ID = "missing-headers"
 
@@ -128,8 +142,8 @@ def run(ctx: CheckContext) -> List[Dict[str, Any]]:
                 continue
             name = definition["header"]
             if name == "X-Frame-Options":
-                csp = header_value(headers, "Content-Security-Policy") or ""
-                if "frame-ancestors" in csp.lower():
+                csp_values = header_values(headers, "Content-Security-Policy")
+                if any(_csp_has_frame_ancestors(csp) for csp in csp_values):
                     # Modern browsers are covered by the CSP directive; no finding.
                     continue
             findings.append(
