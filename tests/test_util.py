@@ -1,5 +1,6 @@
 """Unit tests for sentinel.util text helpers at tiny and negative limits."""
 
+import datetime as _dt
 import hashlib
 import unittest
 from pathlib import Path
@@ -9,13 +10,18 @@ from sentinel.util import (
     bracket_host,
     build_origin,
     format_host_port,
+    is_ip,
     normalize_host,
     preview_text,
+    read_json,
     sha256_bytes,
     sha256_file,
+    safe_text,
     sha256_text,
     strip_secret_keys,
     truncate,
+    utc_now,
+    write_json,
 )
 
 
@@ -125,6 +131,47 @@ class HashingTests(unittest.TestCase):
             self.assertEqual(sha256_file(path), hashlib.sha256(payload).hexdigest())
             self.assertEqual(sha256_file(path), sha256_bytes(payload))
 
+
+class JsonArtifactTests(unittest.TestCase):
+    def test_write_json_creates_parents_and_uses_lf_newlines(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "dir" / "report.json"
+            value = {"title": "caf\u00e9", "items": [1, 2, 3]}
+            write_json(path, value)
+            raw = path.read_bytes()
+            # Artifact hashes must be identical on Windows and POSIX, so the
+            # writer must never emit CRLF and must end with a trailing LF.
+            self.assertNotIn(b"\r", raw)
+            self.assertTrue(raw.endswith(b"}\n"))
+            # Non-ASCII text stays readable instead of being \u-escaped.
+            self.assertIn("caf\u00e9".encode("utf-8"), raw)
+            self.assertEqual(read_json(path), value)
+
+    def test_read_json_rejects_corrupt_documents(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "broken.json"
+            path.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                read_json(path)
+
+class MiscHelperTests(unittest.TestCase):
+    def test_is_ip_accepts_literals_and_rejects_hostnames(self) -> None:
+        self.assertTrue(is_ip("127.0.0.1"))
+        self.assertTrue(is_ip("::1"))
+        self.assertFalse(is_ip("example.com"))
+        self.assertFalse(is_ip("127.0.0.1:8080"))
+        self.assertFalse(is_ip(""))
+
+    def test_safe_text_replaces_undecodable_bytes(self) -> None:
+        self.assertEqual(safe_text(b"ok\xffend"), "ok\ufffdend")
+        self.assertEqual(safe_text(b"a\xe9b", encoding="latin-1"), "a\u00e9b")
+
+    def test_utc_now_is_parseable_millisecond_utc(self) -> None:
+        stamp = utc_now()
+        self.assertTrue(stamp.endswith("Z"))
+        self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+        parsed = _dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S.%fZ")
+        self.assertLess(abs((_dt.datetime.utcnow() - parsed).total_seconds()), 5)
 
 if __name__ == "__main__":
     unittest.main()
