@@ -90,6 +90,42 @@ class CVSSTests(unittest.TestCase):
                     score_vector(vector)
                 self.assertFalse(is_valid_vector(vector))
 
+    def test_scope_changed_with_zero_impact_scores_zero(self):
+        # With S:C the impact formula goes negative when C/I/A are all N; the
+        # spec still requires a 0.0 score ("None"), not a negative or rounded value.
+        result = score_vector("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:N/A:N")
+        self.assertEqual(result.base_score, 0.0)
+        self.assertEqual(result.severity, "None")
+        self.assertTrue(is_valid_vector(result.vector))
+
+    def test_scope_changed_with_partial_impact(self):
+        cases = [
+            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:N/A:N", 5.8, "Medium"),
+            ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:N/I:L/A:N", 5.8, "Medium"),
+            ("CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:C/C:L/I:L/A:N", 5.5, "Medium"),
+            ("CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:C/C:L/I:N/A:N", 2.3, "Low"),
+        ]
+        for vector, expected_score, expected_severity in cases:
+            with self.subTest(vector=vector):
+                result = score_vector(vector)
+                self.assertEqual(result.base_score, expected_score)
+                self.assertEqual(result.severity, expected_severity)
+
+    def test_lowercase_and_padded_metric_tokens_are_rejected(self):
+        invalid = [
+            "CVSS:3.1/av:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "CVSS:3.1/AV:n/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:u/C:H/I:H/A:H",
+            "CVSS:3.1/AV: N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "CVSS:3.1/AV:N/AC:L/PR:N /UI:N/S:U/C:H/I:H/A:H",
+            "CVSS:3.1/:N/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        ]
+        for vector in invalid:
+            with self.subTest(vector=vector):
+                with self.assertRaises(CVSSError):
+                    score_vector(vector)
+                self.assertFalse(is_valid_vector(vector))
+
 
 if __name__ == "__main__":
     unittest.main()
