@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -40,6 +41,21 @@ class AuditLogTests(unittest.TestCase):
         snap.append({"seq": 99})
         self.assertEqual(log.entries[0]["action"], "request")
         self.assertEqual(len(log.snapshot()), 1)
+
+    def test_concurrent_appends_get_unique_sequence_numbers(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "audit.jsonl"
+            log = AuditLog(path)
+            try:
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    results = list(pool.map(lambda i: log.append(action="request", worker=i), range(50)))
+            finally:
+                log.close()
+            self.assertEqual(sorted(item["seq"] for item in results), list(range(1, 51)))
+            self.assertEqual(sorted(item["seq"] for item in log.entries), list(range(1, 51)))
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 50)
+            self.assertEqual(sorted(json.loads(line)["seq"] for line in lines), list(range(1, 51)))
 
     def test_file_backend_flushes_each_entry_as_jsonl(self) -> None:
         with TemporaryDirectory() as tmp:
