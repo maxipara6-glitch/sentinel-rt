@@ -2,7 +2,15 @@
 
 import unittest
 
-from sentinel.util import preview_text, truncate
+from sentinel.util import (
+    bracket_host,
+    build_origin,
+    format_host_port,
+    normalize_host,
+    preview_text,
+    strip_secret_keys,
+    truncate,
+)
 
 
 class PreviewTextLimitTests(unittest.TestCase):
@@ -29,6 +37,68 @@ class PreviewTextLimitTests(unittest.TestCase):
         self.assertEqual(truncate("abcdefghij", 1), "a")
         self.assertEqual(truncate("abcdefghij", 0), "")
         self.assertEqual(truncate("abcdefghij", -1), "")
+
+class HostNormalizationTests(unittest.TestCase):
+    def test_normalize_host_folds_case_trailing_dot_and_brackets(self) -> None:
+        self.assertEqual(normalize_host("Example.COM."), "example.com")
+        self.assertEqual(normalize_host("  example.com  "), "example.com")
+        self.assertEqual(normalize_host("[::1]"), "::1")
+        self.assertEqual(normalize_host("[FE80::1%25ETH0]"), "fe80::1")
+
+    def test_normalize_host_converts_idna_and_keeps_unencodable_labels(self) -> None:
+        self.assertEqual(normalize_host("München.de"), "xn--mnchen-3ya.de")
+        # A label longer than 63 octets cannot be IDNA-encoded; the host is
+        # passed through lowercased rather than raising.
+        too_long = ("a" * 64) + ".example"
+        self.assertEqual(normalize_host(too_long), too_long)
+
+    def test_normalize_host_rejects_none_and_blank_values(self) -> None:
+        with self.assertRaises(ValueError):
+            normalize_host(None)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            normalize_host("")
+        with self.assertRaises(ValueError):
+            normalize_host("   ")
+        with self.assertRaises(ValueError):
+            normalize_host("[]")
+
+    def test_bracket_and_format_host_port(self) -> None:
+        self.assertEqual(bracket_host("Example.com"), "example.com")
+        self.assertEqual(bracket_host("::1"), "[::1]")
+        self.assertEqual(bracket_host("[2001:DB8::1]"), "[2001:db8::1]")
+        self.assertEqual(format_host_port("2001:DB8::1", "443"), "[2001:db8::1]:443")  # type: ignore[arg-type]
+
+    def test_build_origin_requires_http_or_https(self) -> None:
+        self.assertEqual(build_origin("HTTPS", "Example.com.", 8443), "https://example.com:8443")
+        self.assertEqual(build_origin("http", "::1", 8080), "http://[::1]:8080")
+        for scheme in ("ftp", "file", ""):
+            with self.subTest(scheme=scheme):
+                with self.assertRaises(ValueError):
+                    build_origin(scheme, "example.com", 80)
+
+class StripSecretKeysTests(unittest.TestCase):
+    def test_strips_private_and_secret_body_keys_recursively(self) -> None:
+        raw = {
+            "id": "f1",
+            "secret_body_obj": {"password": "hunter2"},
+            "_internal": True,
+            "nested": {
+                "keep": 1,
+                "secret_body_obj": "inline",
+                "items": [{"_token": "x", "name": "a"}, {"secret_body_obj": None}],
+            },
+            "pairs": ({"_drop": 1, "ok": 2}, 3),
+        }
+        cleaned = {
+            "id": "f1",
+            "nested": {"keep": 1, "items": [{"name": "a"}, {}]},
+            "pairs": [{"ok": 2}, 3],
+        }
+        result = strip_secret_keys(raw)
+        self.assertEqual(result, cleaned)
+        # The input must stay untouched so in-memory credentials remain usable.
+        self.assertIn("secret_body_obj", raw)
+        self.assertIn("_internal", raw)
 
 
 if __name__ == "__main__":
