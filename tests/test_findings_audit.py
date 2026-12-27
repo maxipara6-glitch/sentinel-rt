@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sentinel.audit import AuditLog
+from sentinel.cvss import CVSSError
 from sentinel.findings import finding_log_row, make_finding
 
 
@@ -97,6 +98,35 @@ class FindingHelperTests(unittest.TestCase):
         self.assertEqual(finding["references"], [])
         self.assertIsNone(finding["evidence"])
         self.assertTrue(finding["discovered_at"].endswith("Z"))
+
+    def test_make_finding_keeps_explicit_collections(self) -> None:
+        finding = make_finding(
+            plugin="cors",
+            title="Permissive CORS",
+            vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N",
+            description="desc",
+            rationale="why",
+            target="https://example.test/",
+            remediation="restrict origins",
+            proof={"type": "http"},
+            details={"origin": "https://evil.test", "credentials": True},
+            references=["https://example.test/advisory"],
+        )
+        self.assertEqual(finding["details"], {"origin": "https://evil.test", "credentials": True})
+        self.assertEqual(finding["references"], ["https://example.test/advisory"])
+
+    def test_make_finding_propagates_invalid_vector_error(self) -> None:
+        with self.assertRaises(CVSSError):
+            make_finding(
+                plugin="cors",
+                title="Permissive CORS",
+                vector="CVSS:3.1/AV:N/AC:L",
+                description="desc",
+                rationale="why",
+                target="https://example.test/",
+                remediation="restrict origins",
+                proof={"type": "http"},
+            )
 
     def test_finding_log_row_flattens_cvss_and_evidence(self) -> None:
         finding = make_finding(
