@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Tuple
 
 from ..requester import Requester
 from ..scope import Endpoint, OutOfScopeError
-from ..util import utc_now
+from ..util import format_host_port, utc_now
 
 STAGE = "recon"
 
@@ -111,7 +111,7 @@ def run(state: Dict[str, Any], ctx: Any) -> None:
         "hosts_resolved": sum(1 for record in hosts if record["ips"]),
         "open_ports": open_count,
         "open_endpoints": [
-            f"{record['host']}:{entry['port']}"
+            format_host_port(record["host"], entry["port"])
             for record in hosts
             for entry in record["open_ports"]
         ],

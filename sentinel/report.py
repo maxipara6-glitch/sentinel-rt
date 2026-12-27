@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from . import __version__
 from .evidence import MANIFEST_NAME, MANIFEST_SCHEMA
-from .util import strip_secret_keys
+from .util import format_host_port, strip_secret_keys
 
 REPORT_SCHEMA = "sentinel-rt/report/v1"
 SEVERITY_ORDER = ("critical", "high", "medium", "low", "none")
@@ -61,14 +61,23 @@ def _risk_rating(counts: Dict[str, int]) -> str:
     return "None"
 
 
+def _host_port(host: Any, port: Any) -> str:
+    if host is None or port is None:
+        return f"{host}:{port}"
+    try:
+        return format_host_port(str(host), port)
+    except (TypeError, ValueError):
+        return f"{host}:{port}"
+
+
 def _proof_request(proof: Dict[str, Any]) -> str:
     proof_type = proof.get("type")
     if proof_type == "http":
         return f"{proof.get('method', 'GET')} {proof.get('url', '')}"
     if proof_type == "tcp":
-        return f"TCP connect {proof.get('host')}:{proof.get('port')}"
+        return f"TCP connect {_host_port(proof.get('host'), proof.get('port'))}"
     if proof_type == "tls":
-        return f"TLS handshake + certificate probe {proof.get('host')}:{proof.get('port')}"
+        return f"TLS handshake + certificate probe {_host_port(proof.get('host'), proof.get('port'))}"
     return "n/a"
 
 
@@ -77,11 +86,11 @@ def _audit_operation(entry: Dict[str, Any]) -> str:
     if kind == "http":
         return f"{entry.get('method', '?')} {entry.get('url', '')}"
     if kind == "tcp":
-        return f"TCP connect {entry.get('host')}:{entry.get('port')}"
+        return f"TCP connect {_host_port(entry.get('host'), entry.get('port'))}"
     if kind == "tls":
-        return f"TLS probe {entry.get('host')}:{entry.get('port')}"
+        return f"TLS probe {_host_port(entry.get('host'), entry.get('port'))}"
     if kind == "dns":
-        return f"DNS resolve {entry.get('host')}:{entry.get('port')}"
+        return f"DNS resolve {_host_port(entry.get('host'), entry.get('port'))}"
     if kind == "reverse_dns":
         return f"reverse DNS {entry.get('ip')}"
     return str(kind)

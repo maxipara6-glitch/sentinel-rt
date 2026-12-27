@@ -157,7 +157,7 @@ def confirm_tcp(confirm: Dict[str, Any], probe: Dict[str, Any]) -> Tuple[bool, s
     kind = confirm.get("kind")
     if kind == "tcp_open":
         if probe.get("connected"):
-            return True, f"Fresh TCP connect to {probe.get('host')}:{probe.get('port')} succeeded ({probe.get('resolved_ip')})."
+            return True, f"Fresh TCP connect to {format_host_port(probe.get('host'), probe.get('port'))} succeeded ({probe.get('resolved_ip')})."
         return False, f"TCP connect failed on re-probe: {probe.get('error')}"
     return False, f"unknown TCP confirmation kind: {kind!r}"
 

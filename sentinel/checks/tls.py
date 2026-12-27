@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from ..findings import make_finding
+from ..util import format_host_port
 from .base import CheckContext, Plugin
 
 PLUGIN_ID = "tls-posture"
@@ -23,7 +24,7 @@ def run(ctx: CheckContext) -> List[Dict[str, Any]]:
         host = endpoint["host"]
         port = endpoint["port"]
         probe_url = endpoint["probe_url"]
-        target = f"{host}:{port}"
+        target = format_host_port(host, port)
 
         protocols = tls.get("protocols") or {}
         weak = [name for name in WEAK_PROTOCOLS if protocols.get(name) is True]

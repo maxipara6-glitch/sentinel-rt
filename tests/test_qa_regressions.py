@@ -466,6 +466,93 @@ class ManifestPathSafetyTests(unittest.TestCase):
             self.assertTrue(verify_run(run_dir)["ok"])
 
 
+class IPv6HostPortFormattingTests(unittest.TestCase):
+    def test_ipv6_host_port_is_bracketed_in_user_visible_output(self):
+        from types import SimpleNamespace
+
+        from sentinel import report as report_module
+        from sentinel.checks import tls as tls_plugin
+        from sentinel.checks.base import CheckContext
+        from sentinel.planners import action_options
+        from sentinel.stages import recon as recon_stage
+
+        host = "2001:db8::10"
+        bracketed = "[2001:db8::10]:8443"
+
+        # Denial messages shown in CLI errors and evidence failure details.
+        exc = OutOfScopeError(host, 8443, "not covered by any allow rule")
+        self.assertIn(f"DENIED {bracketed}:", str(exc))
+        self.assertNotIn("2001:db8::10:8443", str(exc))
+
+        # Proof request lines and audit operations in report.json / report.md.
+        self.assertEqual(
+            report_module._proof_request({"type": "tcp", "host": host, "port": 8443}),
+            f"TCP connect {bracketed}",
+        )
+        self.assertEqual(
+            report_module._proof_request({"type": "tls", "host": host, "port": 8443}),
+            f"TLS handshake + certificate probe {bracketed}",
+        )
+        for kind, prefix in (("tcp", "TCP connect"), ("tls", "TLS probe"), ("dns", "DNS resolve")):
+            with self.subTest(kind=kind):
+                self.assertEqual(
+                    report_module._audit_operation({"kind": kind, "host": host, "port": 8443}),
+                    f"{prefix} {bracketed}",
+                )
+
+        scope = Scope({"targets": [bracketed], "ports": [8443], "authorized_by": "Unit Test"})
+        options = action_options(
+            {
+                "stages_done": ["recon"],
+                "recon": {"hosts": [{"host": host, "open_ports": [{"port": 8443}]}]},
+            },
+            scope,
+        )
+        self.assertIn(bracketed, options["targets"])
+        self.assertNotIn("2001:db8::10:8443", options["targets"])
+
+        class FakeRequester:
+            def resolve(self, host, port, purpose=""):
+                return SimpleNamespace(ips=[host], ip=host)
+
+            def reverse_lookup(self, *args, **kwargs):
+                return None
+
+            def tcp_probe(self, host, port, purpose=""):
+                return {
+                    "connected": True,
+                    "banner": "",
+                    "banner_bytes": 0,
+                    "banner_sha256": "",
+                    "resolved_ip": host,
+                    "elapsed_ms": 1.0,
+                }
+
+        state = {"stage_summaries": {}}
+        recon_stage.run(state, SimpleNamespace(requester=FakeRequester(), scope=scope))
+        self.assertEqual(state["recon"]["summary"]["open_endpoints"], [bracketed])
+
+        endpoint = {
+            "scheme": "https",
+            "host": host,
+            "port": 8443,
+            "probe_url": f"https://{bracketed}/",
+            "tls": {
+                "connected": True,
+                "version": "TLSv1.2",
+                "protocols": {"TLSv1.0": True, "TLSv1.1": False, "TLSv1.2": True, "TLSv1.3": True},
+                "protocols_supported": ["TLSv1.0", "TLSv1.2", "TLSv1.3"],
+                "cert": {},
+            },
+        }
+        findings = tls_plugin.run(
+            CheckContext(scope=None, requester=None, state={}, web_endpoints=[endpoint])
+        )
+        self.assertEqual(len(findings), 1)
+        self.assertIn(f"The TLS service at {bracketed}", findings[0]["description"])
+        self.assertNotIn("2001:db8::10:8443", findings[0]["description"])
+
+
 class LabHardeningTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
