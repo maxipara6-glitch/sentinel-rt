@@ -1,6 +1,9 @@
 """Unit tests for sentinel.util text helpers at tiny and negative limits."""
 
+import hashlib
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from sentinel.util import (
     bracket_host,
@@ -8,6 +11,9 @@ from sentinel.util import (
     format_host_port,
     normalize_host,
     preview_text,
+    sha256_bytes,
+    sha256_file,
+    sha256_text,
     strip_secret_keys,
     truncate,
 )
@@ -99,6 +105,25 @@ class StripSecretKeysTests(unittest.TestCase):
         # The input must stay untouched so in-memory credentials remain usable.
         self.assertIn("secret_body_obj", raw)
         self.assertIn("_internal", raw)
+
+
+class HashingTests(unittest.TestCase):
+    def test_text_and_bytes_hashes_match_reference_and_use_utf8(self) -> None:
+        text = "caf\u00e9 \u2014 sentinel"
+        expected = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        self.assertEqual(sha256_text(text), expected)
+        self.assertEqual(sha256_bytes(text.encode("utf-8")), expected)
+        self.assertEqual(sha256_bytes(b""), hashlib.sha256(b"").hexdigest())
+
+    def test_sha256_file_streams_across_chunk_boundaries(self) -> None:
+        # Larger than the 1 MiB read chunk so the streaming loop runs twice and
+        # the remainder chunk is hashed, not dropped or duplicated.
+        payload = bytes(range(256)) * 5000 + b"tail"
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "artifact.bin"
+            path.write_bytes(payload)
+            self.assertEqual(sha256_file(path), hashlib.sha256(payload).hexdigest())
+            self.assertEqual(sha256_file(path), sha256_bytes(payload))
 
 
 if __name__ == "__main__":
