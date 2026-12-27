@@ -133,6 +133,13 @@ class FindingHelperTests(unittest.TestCase):
         self.assertIsNone(bare["cvss_vector"])
         self.assertIsNone(bare["evidence_path"])
         self.assertIsNone(bare["reproduced"])
+        # Explicit null sections (e.g. from older or external JSON) must also
+        # be tolerated instead of raising AttributeError on .get().
+        nulls = finding_log_row({"id": "F-003", "cvss": None, "evidence": None})
+        self.assertIsNone(nulls["cvss_score"])
+        self.assertIsNone(nulls["cvss_vector"])
+        self.assertIsNone(nulls["evidence_path"])
+        self.assertIsNone(nulls["reproduced"])
 
 
 if __name__ == "__main__":

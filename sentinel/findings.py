@@ -48,13 +48,14 @@ def make_finding(
 def finding_log_row(finding: Dict[str, Any]) -> Dict[str, Any]:
     """Compact summary of a finding for CLI output."""
     evidence = finding.get("evidence") or {}
+    cvss = finding.get("cvss") or {}
     return {
         "id": finding.get("id"),
         "title": finding.get("title"),
         "plugin": finding.get("plugin"),
         "severity": finding.get("severity"),
-        "cvss_score": finding.get("cvss", {}).get("base_score"),
-        "cvss_vector": finding.get("cvss", {}).get("vector"),
+        "cvss_score": cvss.get("base_score"),
+        "cvss_vector": cvss.get("vector"),
         "target": finding.get("target"),
         "evidence_path": evidence.get("path"),
         "reproduced": evidence.get("reproduced"),
