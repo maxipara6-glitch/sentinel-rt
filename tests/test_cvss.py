@@ -43,6 +43,18 @@ class CVSSTests(unittest.TestCase):
         self.assertEqual(result.vector, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
         self.assertTrue(is_valid_vector(result.vector))
 
+    def test_vector_trims_surrounding_whitespace(self):
+        result = score_vector("  CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H \n")
+        self.assertEqual(result.base_score, 9.8)
+        self.assertEqual(result.vector, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+
+    def test_non_string_vectors_are_rejected(self):
+        for vector in (None, 123, b"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"):
+            with self.subTest(vector=vector):
+                with self.assertRaises(CVSSError):
+                    score_vector(vector)  # type: ignore[arg-type]
+                self.assertFalse(is_valid_vector(vector))  # type: ignore[arg-type]
+
     def test_severity_boundaries(self):
         self.assertEqual(severity_from_score(0.0), "None")
         self.assertEqual(severity_from_score(0.1), "Low")
